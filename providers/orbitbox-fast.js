@@ -56,6 +56,24 @@ var MIN_STOP = 2;             // stop the waterfall once a step yields >= this m
 // dubs (kept in the list, just lower); false = no ranking, source order wins.
 var PREFER_ENGLISH_AUDIO = true;
 
+// Debug beacon: reports provider activity to the local addon server (port 8080)
+// so we can see what happens inside Nuvio's QuickJS runtime. Set false when done.
+var DEBUG_BEACON = true;
+var BEACON_PORT = 8080;
+
+function debugBeacon(evt, data) {
+  if (!DEBUG_BEACON) return;
+  try {
+    if (typeof fetch !== "function") return;
+    var qs = "evt=" + encodeURIComponent(evt) +
+      (data ? "&" + encodeURIComponent(JSON.stringify(data)) : "");
+    var p = fetch("http://127.0.0.1:" + BEACON_PORT + "/__debug?" + qs, {
+      headers: { "User-Agent": UA }
+    });
+    if (p && typeof p.catch === "function") p.catch(function () {});
+  } catch (e) { /* never let debugging break resolution */ }
+}
+
 // ── Language helpers ────────────────────────────────────────────────────────
 
 var ENGLISH_AUDIO_TOKENS = { en: 1, eng: 1, english: 1 };
@@ -1071,9 +1089,12 @@ function formatStreams(list) {
   });
 }
 
+var STEP_NAMES = ["vidrock", "vidora", "movysx", "vidsrc", "superembed"];
+
 function getStreams(tmdbId, mediaType, season, episode) {
   var idStr = String(tmdbId || "").trim();
   var tmdbIdNum = parseInt(idStr, 10);
+  debugBeacon("start", { id: idStr, rawId: String(tmdbId), type: String(mediaType), season: season, episode: episode, idValid: !isNaN(tmdbIdNum) });
   if (!idStr || isNaN(tmdbIdNum)) return Promise.resolve([]);
   var isTv = mediaType === "tv" || mediaType === "series" || (season != null && episode != null);
   var se = season != null ? Number(season) : 1;
@@ -1094,6 +1115,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
       return Promise.resolve(collected);
     }
     return steps[i]().then(function (list) {
+      debugBeacon("step", { step: STEP_NAMES[i], n: list ? list.length : 0 });
       if (list && list.length) {
         // Merge without URL/card duplicates.
         var seen = {};
@@ -1106,16 +1128,19 @@ function getStreams(tmdbId, mediaType, season, episode) {
         }
       }
       return runStep(i + 1);
-    }).catch(function () {
+    }).catch(function (err) {
+      debugBeacon("stepError", { step: STEP_NAMES[i], msg: String(err && err.message ? err.message : err) });
       return runStep(i + 1);
     });
   }
 
   return runStep(0).then(function (all) {
+    debugBeacon("done", { total: all.length });
     if (!all.length) return [];
     all.sort(function (a, b) { return rankFallbackStream(b) - rankFallbackStream(a); });
     return formatStreams(dedupAndCap(all));
   }).catch(function (err) {
+    debugBeacon("fatal", { msg: String(err && err.message ? err.message : String(err)) });
     console.error("[OrbitBox] Error:", err && err.message ? err.message : String(err));
     return [];
   });

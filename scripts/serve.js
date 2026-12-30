@@ -17,6 +17,7 @@ var TYPES = {
 
 http.createServer(function (req, res) {
   var urlPath = decodeURIComponent(req.url.split("?")[0]);
+  console.log(new Date().toISOString() + " " + req.method + " " + req.url + " UA=" + (req.headers["user-agent"] || "-"));
   if (urlPath === "/") urlPath = "/manifest.json";
   var file = path.normalize(path.join(ROOT, urlPath));
   // Prevent path traversal outside the addon root.
