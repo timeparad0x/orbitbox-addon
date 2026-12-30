@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/data/user/0/ai.antigem/files/usr/bin/bash
 # OrbitBox Fast — one-shot installer (creator-style flow).
 # Run once:  bash ~/projects/chunks/orbitbox-addon/scripts/install.sh
 # Then copy the printed JSON link into Nuvio -> Settings -> Plugins.
@@ -45,8 +45,14 @@ done
 if [ -z "$BIN_DIR" ]; then
   mkdir -p "$HOME/.local/bin" && BIN_DIR="$HOME/.local/bin"
 fi
+
+# Detect bash and normalize script shebangs (repo ships AntiGem paths; other
+# environments such as plain Termux need their own absolute bash path).
+BASH_PATH="$(command -v bash 2>/dev/null || echo /usr/bin/env bash)"
+sed -i "1s|^#!.*|#!$BASH_PATH|" "$ADDON_DIR/scripts/orbitbox.sh" "$ADDON_DIR/scripts/install.sh" 2>/dev/null || true
+
 cat > "$BIN_DIR/orbitbox" <<EOF
-#!/usr/bin/env bash
+#!$BASH_PATH
 exec "$ADDON_DIR/scripts/orbitbox.sh" "\$@"
 EOF
 chmod +x "$BIN_DIR/orbitbox"

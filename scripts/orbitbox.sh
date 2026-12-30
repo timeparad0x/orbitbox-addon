@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/data/user/0/ai.antigem/files/usr/bin/bash
 # OrbitBox Fast — addon server manager (start|stop|restart|status|url|logs)
 set -u
 
