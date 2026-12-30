@@ -1093,9 +1093,17 @@ var STEP_NAMES = ["vidrock", "vidora", "movysx", "vidsrc", "superembed"];
 
 function getStreams(tmdbId, mediaType, season, episode) {
   var idStr = String(tmdbId || "").trim();
+  // Accept TMDB numeric ids, IMDb ids (tt...) or prefixed forms (tmdb:27205).
   var tmdbIdNum = parseInt(idStr, 10);
+  if (isNaN(tmdbIdNum)) {
+    // Try to salvage a number from prefixed ids like "tmdb:27205" or "tt1399:1:1"
+    var dm = idStr.match(/(\d{2,8})/);
+    if (dm) tmdbIdNum = parseInt(dm[1], 10);
+  }
+  // Strip a leading tmdb: prefix for providers that want the bare id.
+  idStr = idStr.replace(/^tmdb:/i, "");
   debugBeacon("start", { id: idStr, rawId: String(tmdbId), type: String(mediaType), season: season, episode: episode, idValid: !isNaN(tmdbIdNum) });
-  if (!idStr || isNaN(tmdbIdNum)) return Promise.resolve([]);
+  if (!idStr) return Promise.resolve([]);
   var isTv = mediaType === "tv" || mediaType === "series" || (season != null && episode != null);
   var se = season != null ? Number(season) : 1;
   var ep = episode != null ? Number(episode) : 1;

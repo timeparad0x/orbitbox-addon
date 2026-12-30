@@ -15,6 +15,92 @@ var TYPES = {
   ".m3u8": "application/vnd.apple.mpegurl"
 };
 
+// The resolver module (same code Nuvio's plugin runtime would execute).
+var provider = require(path.join(ROOT, "providers", "orbitbox-fast.js"));
+
+// Parse a Stremio-style id: "tt1399:1:1", "tmdb:27205", "tt1375666", "27205"
+function parseStreamId(rawId) {
+  var id = String(rawId || "").replace(/\.json$/i, "");
+  var season = null, episode = null;
+  var parts = id.split(":");
+  if (parts.length >= 3 && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+    season = parseInt(parts[1], 10);
+    episode = parseInt(parts[2], 10);
+    id = parts[0];
+  }
+  id = id.replace(/^tmdb:/i, "");
+  return { id: id, season: season, episode: episode };
+}
+
+// Parse extra-args path segment: "season=1&episode=1" or "1:1"
+function parseExtraArgs(raw) {
+  var season = null, episode = null;
+  if (!raw) return { season: season, episode: episode };
+  var s = decodeURIComponent(String(raw)).replace(/\.json$/i, "");
+  var qm = s.match(/season=(\d+)/); if (qm) season = parseInt(qm[1], 10);
+  var em = s.match(/episode=(\d+)/); if (em) episode = parseInt(em[1], 10);
+  if (season == null) {
+    var cm = s.match(/^(\d+):(\d+)$/);
+    if (cm) { season = parseInt(cm[1], 10); episode = parseInt(cm[2], 10); }
+  }
+  return { season: season, episode: episode };
+}
+
+// Map plugin-style stream objects to Stremio addon stream format.
+function toStremioStreams(list) {
+  return (list || []).map(function (s) {
+    var out = {
+      name: s.name,
+      title: s.title,
+      url: s.url,
+      quality: s.quality,
+      size: s.size,
+      language: s.language,
+      behaviorHints: {}
+    };
+    if (s.headers && Object.keys(s.headers).length) {
+      out.behaviorHints.notWebReady = true;
+      out.behaviorHints.proxyHeaders = { request: s.headers };
+    }
+    return out;
+  });
+}
+
+function jsonRes(res, obj) {
+  res.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "no-cache"
+  });
+  res.end(JSON.stringify(obj));
+}
+
+// IMDb (tt...) -> TMDB numeric id via Wikidata SPARQL (free, keyless).
+// P4947 = TMDB movie ID, P4983 = TMDB TV series ID. Cached in memory.
+var TMDB_CACHE = {};
+
+function tmdbFromImdb(imdbId, mediaType, cb) {
+  if (TMDB_CACHE[imdbId] !== undefined) { cb(TMDB_CACHE[imdbId]); return; }
+  var q = "SELECT ?m ?tv WHERE { ?item wdt:P345 \"" + imdbId + "\". " +
+    "OPTIONAL { ?item wdt:P4947 ?m } OPTIONAL { ?item wdt:P4983 ?tv } } LIMIT 1";
+  var url = "https://query.wikidata.org/sparql?query=" + encodeURIComponent(q) + "&format=json";
+  fetch(url, {
+    headers: { "User-Agent": "OrbitBoxAddon/0.2 (personal addon)" },
+    signal: AbortSignal.timeout(8000)
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    var b = ((j.results && j.results.bindings) || [])[0] || {};
+    var isTv = mediaType === "series" || mediaType === "tv";
+    var pick = isTv
+      ? (b.tv ? b.tv.value : (b.m ? b.m.value : null))
+      : (b.m ? b.m.value : (b.tv ? b.tv.value : null));
+    TMDB_CACHE[imdbId] = pick;
+    cb(pick);
+  }).catch(function () {
+    TMDB_CACHE[imdbId] = null;
+    cb(null);
+  });
+}
+
 function logLine(status, req, extra) {
   console.log(new Date().toISOString() + " [" + status + "] " + req.method + " " + req.url +
     " ip=" + (req.socket && req.socket.remoteAddress || "?") +
@@ -25,6 +111,34 @@ http.createServer(function (req, res) {
   var urlPath = decodeURIComponent(req.url.split("?")[0]);
   logLine("...", req);
   if (urlPath === "/") urlPath = "/manifest.json";
+
+  // Stremio addon stream endpoint: /stream/{type}/{id}[/extra].json
+  var sm = urlPath.match(/^\/stream\/(movie|series|tv|anime)\/([^\/]+?)(?:\/([^\/]+?))?(?:\.json)?$/i);
+  if (sm) {
+    var type = sm[1].toLowerCase();
+    if (type === "anime") type = "tv"; // anime handled as tv series
+    var parsed = parseStreamId(sm[2]);
+    var ex = parseExtraArgs(sm[3]);
+    var season = parsed.season != null ? parsed.season : ex.season;
+    var episode = parsed.episode != null ? parsed.episode : ex.episode;
+    // IMDb ids need converting to TMDB numeric before the providers run.
+    var resolveId = function (cb) {
+      if (/^tt\d+$/i.test(parsed.id)) {
+        tmdbFromImdb(parsed.id, type, function (tmdbId) { cb(tmdbId || parsed.id); });
+      } else {
+        cb(parsed.id);
+      }
+    };
+    resolveId(function (id) {
+      provider.getStreams(id, type, season, episode).then(function (streams) {
+        jsonRes(res, { streams: toStremioStreams(streams) });
+      }).catch(function () {
+        jsonRes(res, { streams: [] });
+      });
+    });
+    return;
+  }
+
   var file = path.normalize(path.join(ROOT, urlPath));
   // Prevent path traversal outside the addon root.
   if (file.indexOf(ROOT) !== 0) {

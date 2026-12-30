@@ -1,14 +1,23 @@
 {
-  "id": "orbitbox-fast",
+  "id": "org.orbitbox.fast",
   "name": "OrbitBox Fast",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Multi-provider stream addon for movies, series and anime: VidRock (all 15 CDN providers) + Vidora Prism + MovySX + VidSrc + optional Superembed. Self-hosted, zero-server-cost.",
+  "resources": ["stream"],
+  "types": ["movie", "series"],
+  "idPrefixes": ["tt", "tmdb:"],
+  "catalogs": [],
+  "behaviorHints": {
+    "configurable": false,
+    "configurationRequired": false
+  },
   "scrapers": [
     {
       "id": "orbitbox-fast",
       "name": "OrbitBox Fast",
       "description": "Multi-provider waterfall for movies, series and anime: VidRock (all 15 CDN providers) + Vidora Prism + MovySX + VidSrc + optional Superembed. ES5/QuickJS-safe, soft English/OST audio ranking.",
-      "version": "0.1.0",
-      "author": "you",
+      "version": "0.2.0",
+      "author": "timeparad0x",
       "supportedTypes": ["movie", "tv"],
       "filename": "providers/orbitbox-fast.js",
       "enabled": true,

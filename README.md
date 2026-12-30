@@ -1,8 +1,14 @@
-# OrbitBox Fast — your multi-provider Nuvio plugin
+# OrbitBox Fast — your multi-provider Nuvio addon
 
 A fork-and-extend of the MovieBox Fast architecture ([Boss17536/moviebox-nuvio-plugin](https://github.com/Boss17536/moviebox-nuvio-plugin)),
-built as a single-section Nuvio plugin covering **movies, series and anime** with more
-sources than the original.
+covering **movies, series and anime** with more sources than the original.
+
+**Dual format** — the same addon works both ways:
+- **Stremio addon** (what Nuvio's Add-ons section expects): `serve.js` answers
+  `/manifest.json` and `/stream/{movie|series}/{id}.json` (accepts `tt...`, `tmdb:...`
+  or bare numeric ids; IMDb ids are converted to TMDB via Wikidata SPARQL, keyless).
+- **Nuvio plugin/scraper**: the `scrapers` array in the manifest runs
+  `providers/orbitbox-fast.js` inside Nuvio's QuickJS runtime (no server needed).
 
 ## What's inside
 
