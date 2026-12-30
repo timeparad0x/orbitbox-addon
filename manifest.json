@@ -1,0 +1,20 @@
+{
+  "id": "orbitbox-fast",
+  "name": "OrbitBox Fast",
+  "version": "0.1.0",
+  "scrapers": [
+    {
+      "id": "orbitbox-fast",
+      "name": "OrbitBox Fast",
+      "description": "Multi-provider waterfall for movies, series and anime: VidRock (all 15 CDN providers) + Vidora Prism + MovySX + VidSrc + optional Superembed. ES5/QuickJS-safe, soft English/OST audio ranking.",
+      "version": "0.1.0",
+      "author": "you",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/orbitbox-fast.js",
+      "enabled": true,
+      "formats": ["mp4", "m3u8"],
+      "logo": "https://www.google.com/s2/favicons?domain=vidrock.net&sz=128",
+      "contentLanguage": ["en", "ja", "ko", "es", "fr"]
+    }
+  ]
+}

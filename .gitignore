@@ -1,0 +1,7 @@
+# Runtime artifacts (created by orbitbox.sh at runtime)
+.server.pid
+.server.log
+.tunnel.pid
+.tunnel.log
+.current-url.txt
+.no-autostart
