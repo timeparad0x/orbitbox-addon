@@ -15,19 +15,28 @@ var TYPES = {
   ".m3u8": "application/vnd.apple.mpegurl"
 };
 
+function logLine(status, req, extra) {
+  console.log(new Date().toISOString() + " [" + status + "] " + req.method + " " + req.url +
+    " ip=" + (req.socket && req.socket.remoteAddress || "?") +
+    " UA=" + (req.headers["user-agent"] || "-") + (extra ? " " + extra : ""));
+}
+
 http.createServer(function (req, res) {
   var urlPath = decodeURIComponent(req.url.split("?")[0]);
-  console.log(new Date().toISOString() + " " + req.method + " " + req.url + " UA=" + (req.headers["user-agent"] || "-"));
+  logLine("...", req);
   if (urlPath === "/") urlPath = "/manifest.json";
   var file = path.normalize(path.join(ROOT, urlPath));
   // Prevent path traversal outside the addon root.
   if (file.indexOf(ROOT) !== 0) {
-    res.writeHead(403); res.end("forbidden"); return;
+    res.writeHead(403); res.end("forbidden");
+    logLine(403, req, "path-forbidden");
+    return;
   }
   fs.readFile(file, function (err, buf) {
     if (err) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("not found");
+      logLine(404, req, "missing=" + urlPath);
       return;
     }
     var ext = path.extname(file).toLowerCase();
@@ -37,6 +46,7 @@ http.createServer(function (req, res) {
       "Cache-Control": "no-cache"
     });
     res.end(buf);
+    logLine(200, req, buf.length + "B");
   });
 }).listen(PORT, "127.0.0.1", function () {
   console.log("OrbitBox addon serving on http://127.0.0.1:" + PORT + "/manifest.json");
