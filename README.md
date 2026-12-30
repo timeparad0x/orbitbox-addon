@@ -74,12 +74,16 @@ http://127.0.0.1:8080/manifest.json
 (If the tunnel URL is printed, `https://<name>.trycloudflare.com/manifest.json`
 also works — and from other devices on your network.)
 
-**GitHub option (identical to the creator's distribution):** push this folder to a
-repo and serve `install.sh` from the raw URL, so the whole flow becomes:
+**GitHub option (identical to the creator's distribution):** this repo is live at
+[github.com/timeparad0x/orbitbox-addon](https://github.com/timeparad0x/orbitbox-addon),
+so the one-liner install is:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<you>/<repo>/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/timeparad0x/orbitbox-addon/main/scripts/install.sh | bash
 ```
+
+The installer clones the repo if the addon folder is missing, so it works on any
+fresh Termux/AntiGem setup.
 
 ## Tuning knobs (top of `providers/orbitbox-fast.js`)
 
