@@ -5,3 +5,5 @@
 .tunnel.log
 .current-url.txt
 .no-autostart
+# reference clones (not part of this addon)
+moviebox-stremio-addon/
