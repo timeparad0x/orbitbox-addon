@@ -15,6 +15,37 @@ var TYPES = {
   ".m3u8": "application/vnd.apple.mpegurl"
 };
 
+// --- Android HTTPS helper routing ---
+// Inside the OrbitBox app the bundled Node's own HTTPS/TLS stack crashes on the
+// phone, so every web request is routed through a small native helper the app
+// runs (ORBITBOX_HTTPS_HELPER). The helper re-issues each request with Android's
+// network code and returns it. Outside the app (Termux/AntiGem) the env var is
+// unset and Node uses its own fetch unchanged.
+var __httpsHelper = process.env.ORBITBOX_HTTPS_HELPER;
+if (__httpsHelper) {
+  var __realFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    opts = opts || {};
+    var u = String(url);
+    if (!/^https?:/i.test(u)) return __realFetch(url, opts);
+    var hdrs = {};
+    var h = opts.headers;
+    if (h) {
+      if (typeof h.forEach === "function") h.forEach(function (v, k) { hdrs[k] = v; });
+      else for (var k in h) if (Object.prototype.hasOwnProperty.call(h, k)) hdrs[k] = h[k];
+    }
+    return __realFetch(__httpsHelper + "/proxy", {
+      method: opts.method || "GET",
+      headers: {
+        "X-Proxied-Url": u,
+        "X-Proxied-Headers": encodeURIComponent(JSON.stringify(hdrs))
+      },
+      body: opts.body,
+      signal: opts.signal
+    });
+  };
+}
+
 // The resolver module (same code Nuvio's plugin runtime would execute).
 var provider = require(path.join(ROOT, "providers", "orbitbox-fast.js"));
 

@@ -50,7 +50,11 @@ var SUPEREMBED_MS = 2800;
 
 // Waterfall tuning
 var MAX_RESULTS = 8;          // cap on emitted streams
-var MIN_STOP = 2;             // stop the waterfall once a step yields >= this many
+// Keep querying providers until this many streams are collected (then cap at
+// MAX_RESULTS). Higher = more providers queried = more source diversity. At the
+// old value of 2 the waterfall stopped after VidRock alone (it returns 4-5 by
+// itself), so Vidora/MovySX/VidSrc/Superembed never ran.
+var MIN_STOP = 8;
 
 // Soft audio preference: true = rank English/Original/Japanese ahead of regional
 // dubs (kept in the list, just lower); false = no ranking, source order wins.
@@ -72,6 +76,37 @@ function debugBeacon(evt, data) {
     });
     if (p && typeof p.catch === "function") p.catch(function () {});
   } catch (e) { /* never let debugging break resolution */ }
+}
+
+// ── IMDb → TMDB id conversion ──────────────────────────────────────────────
+// Provider APIs want TMDB numeric ids, but Nuvio/Stremio often hand us IMDb
+// ids ("tt..."). Convert via Wikidata SPARQL (free, no key). Robust: 15s
+// timeout + one retry, since the app sandbox can be slower than a dev box.
+var TMDB_CONVERT_CACHE = {};
+function convertImdbToTmdb(imdbId, mediaType, cb) {
+  if (TMDB_CONVERT_CACHE[imdbId] !== undefined) { cb(TMDB_CONVERT_CACHE[imdbId]); return; }
+  var isTv = mediaType === "series" || mediaType === "tv";
+  var q = "SELECT ?m ?tv WHERE { ?item wdt:P345 \"" + imdbId + "\". " +
+    "OPTIONAL { ?item wdt:P4947 ?m } OPTIONAL { ?item wdt:P4983 ?tv } } LIMIT 1";
+  var url = "https://query.wikidata.org/sparql?query=" + encodeURIComponent(q) + "&format=json";
+  function finish(pick) { TMDB_CONVERT_CACHE[imdbId] = pick; cb(pick); }
+  function attempt(retriesLeft) {
+    // Wikidata rejects generic browser UAs with 403 — use a descriptive one.
+    var opts = { headers: { "User-Agent": "OrbitBoxAddon/0.2 (personal addon)" } };
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(15000);
+    fetch(url, opts).then(function (r) { return r.json(); }).then(function (j) {
+      var b = ((j.results && j.results.bindings) || [])[0] || {};
+      var pick = isTv ? (b.tv ? b.tv.value : (b.m ? b.m.value : null))
+                      : (b.m ? b.m.value : (b.tv ? b.tv.value : null));
+      if (pick) finish(pick);
+      else if (retriesLeft > 0) attempt(retriesLeft - 1);
+      else finish(null);
+    }).catch(function () {
+      if (retriesLeft > 0) attempt(retriesLeft - 1);
+      else finish(null);
+    });
+  }
+  attempt(1);
 }
 
 // ── Language helpers ────────────────────────────────────────────────────────
@@ -617,6 +652,18 @@ function extractMediaUrls(text, max) {
 }
 
 function makeStreamItem(source, url, lang, height, isMp4, speedTag, headers) {
+  var h = headers || {};
+  // Derive Referer/Origin from the stream's own URL so players and embeds
+  // accept playback from the "right" referrer. Sites like atlantic.bz show
+  // an "Unauthorized streaming" page when the embed is loaded cross-origin;
+  // sending their own origin as Referer/Origin makes the player treat it as
+  // an authorized load. Only fill in headers that aren't already set.
+  var base = String(url).match(/^https?:\/\/[^/]+/);
+  if (base) {
+    if (!h["Referer"] && !h["referer"]) h["Referer"] = base[0] + "/";
+    if (!h["Origin"] && !h["origin"]) h["Origin"] = base[0];
+  }
+  if (!h["User-Agent"] && !h["user-agent"]) h["User-Agent"] = UA;
   return {
     source: source,
     url: url,
@@ -625,7 +672,7 @@ function makeStreamItem(source, url, lang, height, isMp4, speedTag, headers) {
     height: height,
     lang: lang,
     speedTag: speedTag,
-    headers: headers || { "User-Agent": UA }
+    headers: h
   };
 }
 
@@ -1091,8 +1138,18 @@ function formatStreams(list) {
 
 var STEP_NAMES = ["vidrock", "vidora", "movysx", "vidsrc", "superembed"];
 
-function getStreams(tmdbId, mediaType, season, episode) {
+function getStreams(tmdbId, mediaType, season, episode, _noConvert) {
   var idStr = String(tmdbId || "").trim();
+  // Provider APIs want TMDB numeric ids; Nuvio/Stremio often hand us IMDb
+  // ids. Convert once here so the waterfall — and standalone plugin use —
+  // always gets a usable id, whether or not the caller pre-converted.
+  if (!_noConvert && /^tt\d+$/i.test(idStr)) {
+    return new Promise(function (resolve) {
+      convertImdbToTmdb(idStr, mediaType, function (converted) {
+        resolve(getStreams(converted || idStr, mediaType, season, episode, true));
+      });
+    });
+  }
   // Accept TMDB numeric ids, IMDb ids (tt...) or prefixed forms (tmdb:27205).
   var tmdbIdNum = parseInt(idStr, 10);
   if (isNaN(tmdbIdNum)) {
@@ -1119,7 +1176,11 @@ function getStreams(tmdbId, mediaType, season, episode) {
   var collected = [];
 
   function runStep(i) {
-    if (i >= steps.length || collected.length >= MIN_STOP) {
+    // Query every provider (each is a distinct streaming source, so we want the
+    // source diversity), merge + dedup, then cap at MAX_RESULTS. MIN_STOP is the
+    // minimum number of streams we consider "enough" — the waterfall runs past
+    // it to gather options from all sources before the final cap is applied.
+    if (i >= steps.length) {
       return Promise.resolve(collected);
     }
     return steps[i]().then(function (list) {
@@ -1163,6 +1224,7 @@ module.exports = {
     decryptVidrockUrl: decryptVidrockUrl,
     decryptMovysx: decryptMovysx,
     parseMasterVariants: parseMasterVariants,
-    extractMediaUrls: extractMediaUrls
+    extractMediaUrls: extractMediaUrls,
+    convertImdbToTmdb: convertImdbToTmdb
   }
 };
